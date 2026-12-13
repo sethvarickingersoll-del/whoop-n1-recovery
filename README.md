@@ -3,13 +3,13 @@
 Longitudinal analysis of daily autonomic recovery (HRV, resting heart rate, and recovery score), prior-day training strain, and self-reported behavioral/circadian habits using personal WHOOP data in R.
 
 ## Visualizations
-![Daily HRV Trajectory](figures/hrv_trajectory.png)
-![Prior-Day Habit Effects](figures/habit_recovery_effect.png)
-![Prior-Day Strain vs. Next-Day HRV](figures/strain_vs_next_hrv.png)
+![Daily HRV Trajectory](hrv_trajectory.png)
+![Prior-Day Habit Effects](habit_recovery_effect.png)
+![Prior-Day Strain vs. Next-Day HRV](strain_vs_next_hrv.png)
 
 ## Repository Structure
 - `WhoopDataAnalysis.R` — Data cleaning, cycle-date joins, lagged (`t-1`) predictors, linear modeling, and `ggplot2` figure generation
-- `figures/` — Exported publication-style visualizations
+- `hrv_trajectory.png`, `habit_recovery_effect.png`, `strain_vs_next_hrv.png` — Exported visualizations
 - `.gitignore` — Excludes raw health exports and local RStudio session artifacts
 
 ## Methods & Key Takeaways
