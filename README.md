@@ -1,4 +1,4 @@
-# whoop-n1-recovery# N-of-1 Circadian & Recovery Analysis (WHOOP Wearable Data)
+# N-of-1 Circadian & Recovery Analysis (WHOOP Wearable Data)
 
 Longitudinal analysis of daily autonomic recovery (HRV, resting heart rate, and recovery score), prior-day training strain, and self-reported behavioral/circadian habits using personal WHOOP data in R.
 
