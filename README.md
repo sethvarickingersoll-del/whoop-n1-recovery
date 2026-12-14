@@ -41,7 +41,7 @@ Journal alignment assumption: a habit logged on cycle date *D* is compared with 
 
 ![Prior-day strain vs. next-day HRV](figures/strain_vs_next_hrv.png)
 
-The fitted line is essentially flat, consistent with the null estimate above (n = [N] days with both strain and HRV observed).
+The fitted line is essentially flat, consistent with the null estimate above (n = 187 days with both strain and HRV observed).
 
 ### Prior-day habits and next-day HRV
 
