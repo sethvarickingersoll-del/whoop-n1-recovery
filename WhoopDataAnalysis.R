@@ -85,10 +85,16 @@ workouts_daily <- workouts |>
 
 # ---- 3. Pivot journal habits wide (one row per cycle date) -------------------
 
+# make_clean_names() de-duplicates when given a whole column, which would turn
+# every repeated question into its own numbered column (consumed_caffeine_186,
+# ...). Clean each DISTINCT question once, then join the names back on.
+question_lookup <- tibble(question_text = unique(journal$question_text)) |>
+  mutate(habit_col = make_clean_names(question_text))
+
 journal_wide <- journal |>
+  left_join(question_lookup, by = "question_text") |>
   mutate(
     cycle_date = as_date(cycle_start_time),
-    habit_col  = make_clean_names(question_text),
     yes_flag   = case_when(
       tolower(as.character(answered_yes)) %in% c("true", "yes", "1")  ~ 1L,
       tolower(as.character(answered_yes)) %in% c("false", "no", "0") ~ 0L,
@@ -99,6 +105,13 @@ journal_wide <- journal |>
   group_by(cycle_date, habit_col) |>
   summarise(yes_flag = max(yes_flag), .groups = "drop") |>
   pivot_wider(names_from = habit_col, values_from = yes_flag)
+
+# Sanity check: expect one column per journal question (roughly 10-30), not hundreds
+if (ncol(journal_wide) > 100) {
+  warning("journal_wide has ", ncol(journal_wide),
+          " columns; question names are probably not being de-duplicated correctly.")
+}
+message("Journal questions found: ", ncol(journal_wide) - 1)
 
 # ---- 4. Build a complete daily panel, THEN lag ------------------------------
 
@@ -172,6 +185,18 @@ if (length(missing_habits) > 0) {
 }
 habit_cols <- intersect(expected_habits, names(df))
 
+# Diagnostic: how many days have a recorded Yes/No for each habit (before lagging)?
+# If these are ~0, the journal didn't join onto the daily panel; see
+# `table(journal$answered_yes, useNA = "ifany")` and `head(journal_wide)`.
+habit_coverage <- tibble(
+  habit  = habit_cols,
+  n_yes  = map_int(habit_cols, ~ sum(df[[.x]] == 1, na.rm = TRUE)),
+  n_no   = map_int(habit_cols, ~ sum(df[[.x]] == 0, na.rm = TRUE))
+)
+cat("\n--- Journal coverage per habit (days with a recorded answer) ---\n")
+print(habit_coverage)
+cat("Journal rows:", nrow(journal), "| journal_wide rows:", nrow(journal_wide), "\n")
+
 habit_results <- map_dfr(habit_cols, function(h) {
   tmp <- df |>
     mutate(prev_day_yes = lag(.data[[h]], habit_lag)) |>
@@ -202,13 +227,22 @@ habit_results <- map_dfr(habit_cols, function(h) {
     ci_high  = ci[1, 2],
     p_value  = ct["prev_day_yes", "Pr(>|t|)"]
   )
-}) |>
-  mutate(p_holm = p.adjust(p_value, method = "holm"))
+})
 
-cat("\n--- Prior-day habit (Yes minus No) -> next-day HRV, Newey-West CIs ---\n")
-print(habit_results, width = Inf)
-cat("\nNote: exploratory, unadjusted for training load or other confounders.",
-    "p_holm adjusts for the", nrow(habit_results), "habits tested.\n")
+have_habits <- nrow(habit_results) > 0
+
+if (have_habits) {
+  habit_results <- habit_results |>
+    mutate(p_holm = p.adjust(p_value, method = "holm"))
+  
+  cat("\n--- Prior-day habit (Yes minus No) -> next-day HRV, Newey-West CIs ---\n")
+  print(habit_results, width = Inf)
+  cat("\nNote: exploratory, unadjusted for training load or other confounders.",
+      "p_holm adjusts for the", nrow(habit_results), "habits tested.\n")
+} else {
+  warning("No habit had >= ", min_n_per_group,
+          " Yes AND No days after lagging; skipping the habit analysis and forest plot.")
+}
 
 # ---- 7. Figures --------------------------------------------------------------
 
@@ -227,21 +261,23 @@ p1 <- ggplot(df |> filter(!is.na(hrv)), aes(x = cycle_date, y = hrv)) +
 ggsave("figures/hrv_trajectory.png", p1, width = 8, height = 4.5, dpi = 300)
 
 # 7b. Habit effects as a forest plot (difference in HRV, Yes minus No)
-p2 <- habit_results |>
-  mutate(habit_clean = recode(habit, !!!habit_labels, .default = habit)) |>
-  ggplot(aes(x = reorder(habit_clean, diff_ms), y = diff_ms)) +
-  geom_hline(yintercept = 0, linetype = "dashed", colour = "grey40") +
-  geom_pointrange(aes(ymin = ci_low, ymax = ci_high), linewidth = 0.8) +
-  coord_flip() +
-  labs(
-    title    = "Next-Day HRV Difference by Prior-Day Habit",
-    subtitle = paste0("Yes minus No, 95% CI (Newey-West); each group n >= ",
-                      min_n_per_group, ". Exploratory, unadjusted."),
-    x = NULL, y = "Difference in mean HRV (ms)"
-  ) +
-  theme_minimal(base_size = 12)
-
-ggsave("figures/habit_recovery_effect.png", p2, width = 8, height = 4.5, dpi = 300)
+if (have_habits) {
+  p2 <- habit_results |>
+    mutate(habit_clean = recode(habit, !!!habit_labels, .default = habit)) |>
+    ggplot(aes(x = reorder(habit_clean, diff_ms), y = diff_ms)) +
+    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey40") +
+    geom_pointrange(aes(ymin = ci_low, ymax = ci_high), linewidth = 0.8) +
+    coord_flip() +
+    labs(
+      title    = "Next-Day HRV Difference by Prior-Day Habit",
+      subtitle = paste0("Yes minus No, 95% CI (Newey-West); each group n >= ",
+                        min_n_per_group, ". Exploratory, unadjusted."),
+      x = NULL, y = "Difference in mean HRV (ms)"
+    ) +
+    theme_minimal(base_size = 12)
+  
+  ggsave("figures/habit_recovery_effect.png", p2, width = 8, height = 4.5, dpi = 300)
+}
 
 # 7c. Prior-day strain vs next-day HRV (log scale, matching the model)
 p3 <- ggplot(df |> filter(!is.na(lag1_strain), !is.na(hrv)),
